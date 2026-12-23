@@ -11,27 +11,27 @@ let renderer;
 try { renderer = new THREE.WebGLRenderer({ canvas: $('view'), antialias: false, powerPreference: 'high-performance' }); }
 catch (e) { $('msg').textContent = 'This browser has 3D graphics turned off, so the room cannot be shown.'; throw e; }
 renderer.outputColorSpace = THREE.LinearSRGBColorSpace; renderer.autoClear = false; renderer.info.autoReset = false;
-const small = Math.min(screen.width, screen.height) < 700 || (navigator.deviceMemory || 8) < 4;
+const appleTouch = navigator.maxTouchPoints > 1 && /iPad|iPhone|iPod|Macintosh/.test(navigator.userAgent);
+const small = Math.min(screen.width, screen.height) < 700 || appleTouch || (navigator.deviceMemory || 8) < 4;
 const cam = new THREE.PerspectiveCamera(68, 1, .04, 400); cam.up.set(0, 0, 1);
 const scene = new THREE.Scene(), glassScene = new THREE.Scene();
 
 // ---------- loading
-let total = 1, done = 0, index; const sheets = {};
+let total = 0, done = 0, index;
 // one file, streamed so the bar shows real bytes
 async function load(name) {
   const r = await fetch('r/' + name); if (!r.ok) throw Error(name + ' ' + r.status); const rd = r.body.getReader(), parts = [];
-  for (;;) { const { done: end, value } = await rd.read(); if (end) break; parts.push(value); done += value.length; $('bar').firstChild.style.width = Math.min(100, done / total * 100) + '%'; }
+  for (;;) { const { done: end, value } = await rd.read(); if (end) break; parts.push(value); done += value.length; if (total) $('bar').firstChild.style.width = Math.min(85, done / total * 85) + '%'; }
   return new Blob(parts);
 }
 const bytes = async name => new Response((await load(name)).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer();
 // textures share a few image sheets; the index gives [sheet, x, y, width, height]
 const RAW = { colorSpaceConversion: 'none', premultiplyAlpha: 'none' };
-async function tex(name, { mip = true, repeat = true, shrink = true } = {}) {
-  const [k, x, y, w, h] = index[name], sheet = await (sheets[k] ??= load(`sheet${k}.webp`).then(b => createImageBitmap(b.slice(0, b.size, 'image/webp'), RAW)));
-  let b = await createImageBitmap(sheet, x, y, w, h, { imageOrientation: 'flipY', ...RAW });
-  if (small && shrink && b.width > 256) b = await createImageBitmap(b, { resizeWidth: b.width >> 1, resizeHeight: b.height >> 1, resizeQuality: 'medium' });
+async function tex(sheet, name, { mip = true, repeat = true } = {}) {
+  const [, x, y, w, h] = index[name];
+  const b = await createImageBitmap(sheet, x, y, w, h, { imageOrientation: 'flipY', ...RAW });
   const t = new THREE.Texture(b); t.flipY = false; t.colorSpace = THREE.NoColorSpace; t.generateMipmaps = mip; t.minFilter = mip ? THREE.LinearMipmapLinearFilter : THREE.LinearFilter;
-  t.wrapS = t.wrapT = repeat ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping; if (mip) t.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy()); t.needsUpdate = true; return t;
+  t.wrapS = t.wrapT = repeat ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping; if (mip) t.anisotropy = Math.min(small ? 2 : 8, renderer.capabilities.getMaxAnisotropy()); t.needsUpdate = true; return t;
 }
 
 // ---------- shared shader code
@@ -74,7 +74,7 @@ void main(){ vec3 c=mix(texture2D(t,q).rgb,texture2D(b,q).rgb*.22,.15)*ex; c=I*(
   { t: { value: null }, b: { value: null }, ex: { value: 3.137 }, con: { value: 1.733 }, time: shared.time });
 const envMix = pass(`uniform sampler2D e0,e1,e2,e3; uniform vec4 w; uniform vec3 flash; vec3 d(sampler2D t){ vec3 c=texture2D(t,q).rgb; return c*c*40.; } void main(){ gl_FragColor=vec4(d(e0)*w.x+d(e1)*w.y+d(e2)*w.z+d(e3)*(w.w+flash),1.); }`, { e0: { value: null }, e1: { value: null }, e2: { value: null }, e3: { value: null }, w: shared.w, flash: shared.flash });
 const envRT = new THREE.WebGLRenderTarget(1024, 512, { type: THREE.HalfFloatType, depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, wrapS: THREE.RepeatWrapping }); shared.env.value = envRT.texture;
-const hdr = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: small ? 2 : 4 });
+const hdr = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: small ? 0 : 4 });
 const chain = Array.from({ length: 6 }, () => new THREE.WebGLRenderTarget(2, 2, { type: THREE.HalfFloatType, depthBuffer: false }));
 const mirrorRT = () => new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
 function draw(mat, to) { quad.material = mat; renderer.setRenderTarget(to); renderer.render(quadScene, flat); }
@@ -467,13 +467,52 @@ function frame(n, manual) {
 function loop(n) { frame(n); requestAnimationFrame(loop); }
 
 try {
-  const R = JSON.parse(await (await load('room.json')).text()); index = R.files; done = 0; total = R.packs.concat(Object.values(R.bytes)).reduce((a, b) => a + b); const names = new Set(), T = {}; const want = [];
+  const folder = small ? 'mobile-v1/' : '';
+  const getJSON = async path => JSON.parse(await (await load(path)).text());
+  const [R, mobile] = await Promise.all([getJSON('room.json'), small ? getJSON(folder + 'index.json') : null]);
+  const atlas = mobile || R;
+  index = atlas.files;
+  done = 0;
+  total = atlas.packs.concat(Object.values(R.bytes)).reduce((a, b) => a + b);
+  const names = new Set(), T = {}, groups = new Map();
   for (const m of Object.values(R.mats)) if (m.tex) { names.add(`t_${m.tex}_c`); if (m.mR || m.mM || m.mA) names.add(`t_${m.tex}_r`); if (m.nor) names.add(`t_${m.tex}_n`); }
   const maps = ['shell', 'trim', 'furn', 'rug'].flatMap(k => GROUPS.map(g => `lm_${k}_${g}`));
-  for (const k of names) want.push(tex(k + '.webp').then(t => { T[k] = t; })); for (const k of maps) want.push(tex(k + '.webp', { repeat: false }).then(t => { T[k] = t; }));
-  for (const k of GROUPS) want.push(tex(`env_${k}.webp`, { mip: false, shrink: false }).then(t => { T['env_' + k] = t; })); want.push(tex('rug.webp', { repeat: false }).then(t => { T.rug = t; }), tex('sky.webp', { mip: false }).then(t => { T.sky = t; }), tex('skymask.webp', { mip: false }).then(t => { T.skymask = t; }), ...['phone', 'im2be'].map(k => picture(k + '.webp').then(t => { T[k] = t; })));
-  const [geo, inst, vol, fl] = await Promise.all([bytes('geo.bin'), bytes('inst.bin'), bytes('vol.bin'), bytes('fire.bin'), ...want]);
-  for (const s of Object.values(sheets)) (await s).close();
+  function queue(key, options) {
+    const file = key + '.webp', id = index[file][0];
+    if (!groups.has(id)) groups.set(id, []);
+    groups.get(id).push({ key, file, options });
+  }
+  for (const key of names) queue(key);
+  for (const key of maps) queue(key, { repeat: false });
+  for (const key of GROUPS) queue('env_' + key, { mip: false });
+  queue('rug', { repeat: false });
+  queue('sky', { mip: false });
+  queue('skymask', { mip: false });
+
+  // Fetch compressed data in parallel. Never retain all decoded atlases together.
+  const [geo, inst, vol, fl, packs, phone, im2be] = await Promise.all([
+    bytes('geo.bin'), bytes('inst.bin'), bytes('vol.bin'), bytes('fire.bin'),
+    Promise.all(Array.from(groups.keys(), id => load(`${folder}sheet${id}.webp`))),
+    picture('phone.webp'), picture('im2be.webp')
+  ]);
+  Object.assign(T, { phone, im2be });
+  let completed = 0;
+  for (const items of groups.values()) {
+    $('msg').textContent = `Preparing the room (${completed + 1}/${groups.size})`;
+    const blob = packs[completed];
+    const sheet = await createImageBitmap(blob.slice(0, blob.size, 'image/webp'), RAW);
+    try {
+      for (const { key, file, options } of items) {
+        T[key] = await tex(sheet, file, options);
+      }
+    } finally {
+      sheet.close();
+      packs[completed] = null;
+    }
+    $('bar').firstChild.style.width = (85 + 14 * ++completed / groups.size) + '%';
+    if (small) await new Promise(resolve => requestAnimationFrame(resolve));
+  }
+  $('msg').textContent = 'Lighting the candles';
   GROUPS.forEach((k, i) => { envMix.uniforms['e' + i].value = T['env_' + k]; });
   for (const [k, v] of Object.entries(R.vols)) { const [x, y, z] = v.n, t = new THREE.Data3DTexture(new Uint8Array(vol, v.o, x * y * z * 16), x, y, z * 4); t.minFilter = t.magFilter = THREE.LinearFilter; t.needsUpdate = true; VOLS[k] = { t, lo: new THREE.Vector3(...v.lo), hi: new THREE.Vector3(...v.hi), n: new THREE.Vector3(...v.n) }; }
   nav = R.nav; nav.d = Uint8Array.from(atob(nav.d), c => c.charCodeAt(0));
@@ -483,6 +522,6 @@ try {
     panes.push(new Mirror(new THREE.Vector3(0, -1, 0), new THREE.Vector3(0, sum[0] / k[0], 0)), new Mirror(new THREE.Vector3(-1, 0, 0), new THREE.Vector3(sum[1] / k[1], 0, 0))); panes.at = [sum, k]; W = 0;
   }
   for (const c of R.chunks) surface(c, R, geo, T); greenery(R, inst); ornaments(R); rug(T, R); outside(T); weather(T); hearth(R, fl); guests(T);
-  requestAnimationFrame(n => { last = n; loop(n); $('load').classList.add('done'); el.focus({ preventScroll: true }); });
+  requestAnimationFrame(n => { last = n; loop(n); $('bar').firstChild.style.width = '100%'; $('load').classList.add('done'); el.focus({ preventScroll: true }); });
   window.salon = { me, lit, fire, keys, room, route, scene, panes, renderer, film, Mirror, set: (x, y, yaw, pitch, h, f) => { Object.assign(me, { x, y, yaw, pitch, vx: 0, vy: 0, path: null }); if (h) me.h = h; if (f) fov = cam.fov = f; spinY = spinP = 0; }, step: (s, n = 1) => { for (let i = 0; i < n; i++) frame(last + s * 1000, true); }, info: () => ({ dpr, mirrors, ms: +avg.toFixed(1), tris: renderer.info.render.triangles, calls: renderer.info.render.calls, small }) };
 } catch (e) { console.error(e); $('msg').textContent = location.protocol === 'file:' ? 'This page cannot load the room when opened as a file. Open it from its web address instead.' : 'The room did not load. Reload the page to try again.'; }
