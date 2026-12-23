@@ -3,11 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>New Year's Eve salon</title>
+<title>Merry Christmas and Happy New Year</title>
 <meta name="description" content="Walk through a cosy 3D living room on New Year's Eve: a lit tree, a burning fireplace, snow and fireworks outside, and a countdown to midnight.">
 <link rel="canonical" href="https://happynewyear2027.live/">
 <meta property="og:type" content="website"><meta property="og:url" content="https://happynewyear2027.live/">
-<meta property="og:title" content="Happy New Year 2027"><meta property="og:description" content="Walk through a cosy 3D living room on New Year's Eve: a lit tree, a burning fireplace, snow and fireworks outside, and a countdown to midnight.">
+<meta property="og:title" content="Merry Christmas and Happy New Year"><meta property="og:description" content="Walk through a cosy 3D living room on New Year's Eve: a lit tree, a burning fireplace, snow and fireworks outside, and a countdown to midnight.">
 <meta property="og:image" content="https://happynewyear2027.live/poster.jpg"><meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%237d1119'/%3E%3Cpath d='M16 4l3.2 8.3 8.8.5-6.8 5.600 2.200 8.600L16 22.200 8.600 27l2.200-8.600L4 12.800l8.800-.5z' fill='%23e9b75c'/%3E%3C/svg%3E">
 <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@500;700&family=Figtree:wght@400;500;600&display=swap" rel="stylesheet">
@@ -19,8 +19,8 @@ html,body{height:100%;margin:0;background:var(--night);color:var(--ink);font:500
 #view.drag{cursor:grabbing}
 button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;min-height:44px;padding:0 14px;border-radius:8px}
 button:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
-h1{font:700 clamp(24px,3vw,36px)/1.05 "Playfair Display",Georgia,serif;margin:0;text-shadow:0 1px 14px #000a}
-header{position:fixed;left:max(16px,2.4vw);top:max(14px,2vw);pointer-events:none}
+h1{font:700 clamp(24px,2.5vw,34px)/1.08 "Playfair Display",Georgia,serif;margin:0;text-shadow:0 1px 14px #000a}
+header{position:fixed;left:max(16px,2.4vw);top:max(14px,2vw);pointer-events:none;max-width:calc(100vw - 500px)}
 header p{margin:6px 0 0;text-shadow:0 1px 8px #000;max-width:44ch}
 #top{position:fixed;right:max(12px,2vw);top:max(10px,1.6vw);display:flex;gap:6px}
 #top button,#dock{background:#14100ccc;box-shadow:0 0 0 1px #fbf1df22}
@@ -44,14 +44,14 @@ header p{margin:6px 0 0;text-shadow:0 1px 8px #000;max-width:44ch}
 #load.done{opacity:0;pointer-events:none}
 #load p{margin:0 0 10px;text-shadow:0 1px 8px #000}#bar{width:min(320px,70vw);height:4px;background:#fbf1df44;border-radius:2px;overflow:hidden}#bar b{display:block;height:100%;width:0;background:var(--gold)}
 body.clean header,body.clean #dock,body.clean #stick,body.clean #credits,body.clean #top button:not(#hide){display:none}
-@media(max-width:760px){header{top:66px}header p{max-width:34ch;font-size:14px}#dock{width:calc(100% - 20px);flex-wrap:wrap}#lights{flex:1 1 100%;justify-content:space-between}#dock button{padding:0 9px;font-size:14px}#midnight{flex:1;margin:0}#top button{padding:0 10px}h1{font-size:23px}}
+@media(max-width:760px){header{top:66px;max-width:calc(100vw - 32px)}header p{max-width:34ch;font-size:14px}#dock{width:calc(100% - 20px);flex-wrap:wrap}#lights{flex:1 1 100%;justify-content:space-between}#dock button{padding:0 9px;font-size:14px}#midnight{flex:1;margin:0}#top button{padding:0 10px}h1{font-size:23px}}
 @media(max-width:1040px){#credits{left:0;right:0;bottom:5px;text-align:center}#credits a{display:inline;margin-left:8px}#dock{bottom:32px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 </head>
 <body>
 <canvas id="view" tabindex="0" aria-label="3D room. Walk with W A S D, turn with the arrow keys or by dragging, or click the floor to walk there."></canvas>
-<header><h1>New Year's Eve salon</h1><p id="hint">Walk with W A S D. Drag to look, or click the floor to go there. Shift runs, C crouches.</p></header>
+<header><h1>Merry Christmas and Happy New Year</h1><p id="hint">Walk with W A S D. Drag to look, or click the floor to go there. Shift runs, C crouches.</p></header>
 <div id="top"><button id="lock">Steer with mouse</button><button id="sound" aria-pressed="false">Sound off</button><button id="hide" aria-pressed="false">Hide controls</button></div>
 <div id="stick" aria-hidden="true"><b></b></div>
 <div id="dock"><div id="lights"></div><button id="midnight">Count down to midnight</button></div>
@@ -59,6 +59,6 @@ body.clean header,body.clean #dock,body.clean #stick,body.clean #credits,body.cl
 <div id="say" aria-live="polite"></div>
 <div id="load"><p id="msg">Lighting the candles</p><div id="bar"><b></b></div></div>
 <script>{const a=document.querySelector('#credits a'),m=a.dataset.m+'@'+a.dataset.d;a.textContent=m;a.href='mailto:'+m}</script>
-<script type="module" src="salon.js?v=4"></script>
+<script type="module" src="salon.js?v=6"></script>
 </body>
 </html>

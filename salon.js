@@ -94,7 +94,7 @@ class Mirror {
     this.hide.forEach((o, i) => { o.visible = saved[i]; }); shared.eye.value.copy(cam.position); for (const b of branches) b.geometry.setDrawRange(0, b.userData.draw);
   }
 }
-const floor = new Mirror(new THREE.Vector3(0, 0, 1), new THREE.Vector3(0, 0, 0)), glass = new Mirror(new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, -3.36, 0));
+const floor = new Mirror(new THREE.Vector3(0, 0, 1), new THREE.Vector3(0, 0, 0)), glass = new Mirror(new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, -3.36, 0)), panes = []; // panes: the north and the east window
 const branches = [], black = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1), grey = new THREE.DataTexture(new Uint8Array([128, 128, 255, 255]), 1, 1); black.needsUpdate = grey.needsUpdate = true;
 
 // ---------- surfaces
@@ -133,6 +133,10 @@ uniform sampler2D mt; uniform mat4 mm; uniform float mon;
 #endif
 #ifdef FLAME
 in float H;
+#endif
+#ifdef FROST
+uniform sampler2D wt0,wt1; uniform mat4 wm0,wm1; uniform float won;
+float ihash(vec2 p){ vec3 q=fract(vec3(p.xyx)*.1031); q+=dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }
 #endif
 void main(){
   vec3 V=normalize(eye-P), g=normalize(G);
@@ -180,8 +184,11 @@ void main(){
   vec3 body=alb*(E*.9+envAt(boxed(P,-V),3.)*.7); frag=vec4(body*.8+R*F,.8); return;
   #endif
   #ifdef FROST
+  { // the room itself, mirrored in slightly uneven old glass; a soft glow where mirrors are off
+    bool north=abs(g.y)>.5; vec4 s=(north?wm0:wm1)*vec4(P,1.); vec2 q=s.xy/s.w*.5+.5+.0004*vec2(sin(P.z*11.+(north?P.x:P.y)*7.),sin((north?P.x:P.y)*13.+P.z*5.)); q=clamp(q,.002,.998);
+    R=won>.5?min(north?textureLod(wt0,q,0.).rgb:textureLod(wt1,q,0.).rgb,vec3(30.))*.8:envAt(boxed(P,reflect(-V,g)),6.5)*.6; }
   { // ice creeping in from the edges of every pane
-    vec2 e=min(T,1.-T)*vec2(.42,.58); float d=min(e.x,e.y), n=0., s=1.; vec2 k=(abs(g.y)>.5?P.xz:P.yz); mat2 tw=mat2(.8,.6,-.6,.8); vec2 z=k*24.; for(int i=0;i<5;i++){ vec2 c=floor(z),f=fract(z); f=f*f*(3.-2.*f); n+=s*mix(mix(hash(c),hash(c+vec2(1.,0.)),f.x),mix(hash(c+vec2(0.,1.)),hash(c+1.),f.x),f.y); s*=.6; z=tw*z*2.1; }
+    vec2 e=min(T,1.-T)*vec2(.42,.58); float d=min(e.x,e.y), n=0., s=1.; vec2 k=(abs(g.y)>.5?P.xz:P.yz); mat2 tw=mat2(.8,.6,-.6,.8); vec2 z=k*24.; for(int i=0;i<5;i++){ vec2 c=floor(z),f=fract(z); f=f*f*(3.-2.*f); n+=s*mix(mix(ihash(c),ihash(c+vec2(1.,0.)),f.x),mix(ihash(c+vec2(0.,1.)),ihash(c+1.),f.x),f.y); s*=.6; z=tw*z*2.1; }
     float ice=smoothstep(.062,.004,d-(n/2.3-.45)*.11)*(.45+.55*n/2.3); ice=clamp(ice,0.,.85); vec3 lit=vec3(.8,.87,1.)*(.11*(w.w+flash)+E*.35); frag=vec4(R*F*(1.-ice)+lit*ice,F+ice*(1.-F)); return; }
   #endif
   frag=vec4(R*F+alb*E*GLASS*.5,F+GLASS); return;
@@ -219,6 +226,7 @@ function surface(c, R, geo, T) {
   const seeThrough = m.kind === 'glass' || m.kind === 'liquid' || c.m === 'Window glass';
   if (seeThrough) { D.GLASS = /wine.*glass/.test(c.m) ? '.8' : /Chandelier/.test(c.m) ? '.25' : c.m === 'Window glass' ? '.0' : '.05'; if (m.kind === 'liquid') D.LIQUID = 1; if (c.m === 'Window glass') { D.FROST = 1; delete D.TEX; delete D.NRM; delete D.RMT; U.rm.value.set(.02, 0); } if (/wine.*glass/.test(c.m)) { delete D.RMT; U.rm.value.set(.06, 0); U.tint.value.multiplyScalar(.12); delete D.TEX; } to = glassScene; x = { transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor }; }
   let mir = null; if (c.m === 'Parquet') { D.FLOOR = D.FLAT_MIRROR = 1; mir = floor; } if (c.m === 'ornate_mirror_01') { D.LOOKING = D.FLAT_MIRROR = 1; mir = glass; }
+  if (c.m === 'Window glass') [0, 1].forEach(i => { U['wt' + i] = panes[i].t; U['wm' + i] = panes[i].m; U.won = panes[0].on; });
   if (mir) { U.mt = mir.t; U.mm = mir.m; U.mon = mir.on; }
   const mesh = new THREE.Mesh(g, new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, defines: D, uniforms: uni({ ...volU('room'), ...U }), vertexShader: VERT(), fragmentShader: FRAG, side: c.m === 'Window glass' ? THREE.FrontSide : THREE.DoubleSide, ...x }));
   mesh.name = c.m; mesh.matrixAutoUpdate = false; if (mir) mir.hide.push(mesh); to.add(mesh); return mesh;
@@ -425,9 +433,9 @@ $('midnight').onclick = async e => {
 };
 
 // ---------- frame
-const buf = new THREE.Vector2(), fr = new THREE.Frustum(), mt4 = new THREE.Matrix4(), look = new THREE.Vector3(), gBox = new THREE.Sphere(new THREE.Vector3(-1.5, -3.36, 1.95), .9); let W = 0, H = 0, last = 0, dpr = Math.min(devicePixelRatio, small ? 1.25 : 1.5), slow = 0, mirrors = !small, avg = 16, foot = 0;
+const buf = new THREE.Vector2(), fr = new THREE.Frustum(), mt4 = new THREE.Matrix4(), look = new THREE.Vector3(), gBox = new THREE.Sphere(new THREE.Vector3(-1.5, -3.36, 1.95), .9), wBox = [new THREE.Sphere(new THREE.Vector3(1.05, 3.1, 1.6), 1.45), new THREE.Sphere(new THREE.Vector3(3.7, -.75, 1.6), 1.45)]; let turn = 0; let W = 0, H = 0, last = 0, dpr = Math.min(devicePixelRatio, small ? 1.25 : 1.5), slow = 0, mirrors = !small, avg = 16, foot = 0;
 function size() {
-  if (innerWidth === W && innerHeight === H && size.d === dpr) return; W = innerWidth; H = innerHeight; size.d = dpr; renderer.setPixelRatio(dpr); renderer.setSize(W, H, false); renderer.getDrawingBufferSize(buf); hdr.setSize(buf.x, buf.y); for (const m of [floor, glass]) m.rt.setSize(buf.x >> 1, buf.y >> 1); chain.forEach((c, i) => c.setSize(Math.max(2, buf.x >> i + 1), Math.max(2, buf.y >> i + 1))); cam.aspect = W / H;
+  if (innerWidth === W && innerHeight === H && size.d === dpr) return; W = innerWidth; H = innerHeight; size.d = dpr; renderer.setPixelRatio(dpr); renderer.setSize(W, H, false); renderer.getDrawingBufferSize(buf); hdr.setSize(buf.x, buf.y); for (const m of [floor, glass, ...panes]) m.rt.setSize(buf.x >> 1, buf.y >> 1); chain.forEach((c, i) => c.setSize(Math.max(2, buf.x >> i + 1), Math.max(2, buf.y >> i + 1))); cam.aspect = W / H;
 }
 function walk(dt) {
   const k = (...a) => a.some(x => keys.has(x)) ? 1 : 0; let f = k('KeyW', 'ArrowUp') - k('KeyS', 'ArrowDown') + stick[1], s = k('KeyD') - k('KeyA') + stick[0]; const turn = k('ArrowRight', 'KeyE') - k('ArrowLeft', 'KeyQ'); me.yaw += turn * 95 * dt;
@@ -450,7 +458,7 @@ function frame(n, manual) {
   shared.pix.value = 2 * Math.tan(cam.fov * Math.PI / 360) / buf.y; for (const q of shells) if (q.visible) { const u = q.material.uniforms; u.a.value += dt; u.px.value = buf.y / 900 * 70 / cam.fov * 1.5; if (u.a.value > 2.7) q.visible = false; shared.flash.value.addScaledVector(u.c.value, 2.2 * Math.exp(-u.a.value * 2.4)); }
   snow.material.uniforms.px.value = buf.y / Math.tan(cam.fov * Math.PI / 360);
   renderer.info.reset(); draw(envMix, envRT); renderer.setClearColor(0, 1);
-  floor.on.value = glass.on.value = 0; fr.setFromProjectionMatrix(mt4.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)); const seeGlass = mirrors && me.y > -3.2 && fr.intersectsSphere(gBox), seeFloor = mirrors && me.pitch < 25; if (seeFloor) floor.render(); if (seeGlass) glass.render(); floor.on.value = +seeFloor; glass.on.value = +seeGlass;
+  floor.on.value = glass.on.value = 0; fr.setFromProjectionMatrix(mt4.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)); const seeGlass = mirrors && me.y > -3.2 && fr.intersectsSphere(gBox), seeFloor = mirrors && me.pitch < 25; if (seeFloor) floor.render(); if (seeGlass) glass.render(); if (mirrors) { const v = panes.filter((p, i) => fr.intersectsSphere(wBox[i])); if (v.length) v[turn++ % v.length].render(); } panes[0].on.value = +mirrors; floor.on.value = +seeFloor; glass.on.value = +seeGlass;
   renderer.setRenderTarget(hdr); renderer.clear(); renderer.render(scene, cam); renderer.render(glassScene, cam);
   down.uniforms.first.value = 1; let src = hdr; for (const c of chain) { down.uniforms.t.value = src.texture; down.uniforms.s.value.set(.75 / (src.width), .75 / (src.height)); draw(down, c); src = c; down.uniforms.first.value = 0; }
   for (let i = chain.length - 1; i; i--) { up.uniforms.t.value = chain[i].texture; up.uniforms.s.value.set(1 / chain[i].width, 1 / chain[i].height); draw(up, chain[i - 1]); }
@@ -469,7 +477,12 @@ try {
   GROUPS.forEach((k, i) => { envMix.uniforms['e' + i].value = T['env_' + k]; });
   for (const [k, v] of Object.entries(R.vols)) { const [x, y, z] = v.n, t = new THREE.Data3DTexture(new Uint8Array(vol, v.o, x * y * z * 16), x, y, z * 4); t.minFilter = t.magFilter = THREE.LinearFilter; t.needsUpdate = true; VOLS[k] = { t, lo: new THREE.Vector3(...v.lo), hi: new THREE.Vector3(...v.hi), n: new THREE.Vector3(...v.n) }; }
   nav = R.nav; nav.d = Uint8Array.from(atob(nav.d), c => c.charCodeAt(0));
+  { // find the two glass planes in the window mesh
+    const c = R.chunks.find(c => c.m === 'Window glass'), p = new Uint16Array(geo, c.p, c.nv * 4), n = new Int8Array(geo, c.n, c.nv * 4), sum = [0, 0], k = [0, 0];
+    for (let i = 0; i < c.nv; i++) { if (n[i * 4 + 1] < -100) { sum[0] += p[i * 4 + 1] / 65535 * c.ex[1] + c.lo[1]; k[0]++; } else if (n[i * 4] < -100) { sum[1] += p[i * 4] / 65535 * c.ex[0] + c.lo[0]; k[1]++; } }
+    panes.push(new Mirror(new THREE.Vector3(0, -1, 0), new THREE.Vector3(0, sum[0] / k[0], 0)), new Mirror(new THREE.Vector3(-1, 0, 0), new THREE.Vector3(sum[1] / k[1], 0, 0))); panes.at = [sum, k]; W = 0;
+  }
   for (const c of R.chunks) surface(c, R, geo, T); greenery(R, inst); ornaments(R); rug(T, R); outside(T); weather(T); hearth(R, fl); guests(T);
   requestAnimationFrame(n => { last = n; loop(n); $('load').classList.add('done'); el.focus({ preventScroll: true }); });
-  window.salon = { me, lit, fire, keys, room, route, scene, renderer, film, Mirror, set: (x, y, yaw, pitch, h, f) => { Object.assign(me, { x, y, yaw, pitch, vx: 0, vy: 0, path: null }); if (h) me.h = h; if (f) fov = cam.fov = f; spinY = spinP = 0; }, step: (s, n = 1) => { for (let i = 0; i < n; i++) frame(last + s * 1000, true); }, info: () => ({ dpr, mirrors, ms: +avg.toFixed(1), tris: renderer.info.render.triangles, calls: renderer.info.render.calls, small }) };
+  window.salon = { me, lit, fire, keys, room, route, scene, panes, renderer, film, Mirror, set: (x, y, yaw, pitch, h, f) => { Object.assign(me, { x, y, yaw, pitch, vx: 0, vy: 0, path: null }); if (h) me.h = h; if (f) fov = cam.fov = f; spinY = spinP = 0; }, step: (s, n = 1) => { for (let i = 0; i < n; i++) frame(last + s * 1000, true); }, info: () => ({ dpr, mirrors, ms: +avg.toFixed(1), tris: renderer.info.render.triangles, calls: renderer.info.render.calls, small }) };
 } catch (e) { console.error(e); $('msg').textContent = location.protocol === 'file:' ? 'This page cannot load the room when opened as a file. Open it from its web address instead.' : 'The room did not load. Reload the page to try again.'; }
