@@ -101,6 +101,8 @@ const branches = [], black = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]
 const VERT = () => `precision highp sampler3D; ${VOL} out vec3 Ev; uniform vec3 lo,ex; in vec3 nrm; in vec2 tuv; out vec3 P,G; out vec2 T;
 #ifdef LM
 in vec2 luv; out vec2 L;
+#elif defined(PROP)
+out vec3 E0;
 #else
 in vec3 c0,c1,c2,c3; out vec3 E0;
 #endif
@@ -113,6 +115,8 @@ H=clamp(tuv.y/.034,0.,1.); float s=dot(floor(P.xy*9.),vec2(3.1,7.7)); P.xy+=twin
 #endif
 #ifdef LM
 L=luv;
+#elif defined(PROP)
+E0=Ev;
 #else
 E0=12.*(c0*c0*c0*w.x+c1*c1*c1*w.y+c2*c2*c2*w.z+c3*c3*c3*(w.w+flash));
 #endif
@@ -157,6 +161,9 @@ void main(){
 #ifdef NRM
   E*=clamp(dot(envAt(N,6.),LUM)/(dot(envAt(g,6.),LUM)+.002),.55,1.7);
 #endif
+#ifdef PROP
+  { float a=dot(envAt(N,6.),LUM), b=dot(envAt(-N,6.),LUM); E*=.5+a/(a+b+.001); }
+#endif
   rough=clamp(rough,.03,1.);
 #ifdef EMBER
   float n=hash(floor(P.xy*90.)); frag=vec4(emi*w.x*(.25+.75*n)*(1.+twinkle*.35*sin(time*2.3+n*40.)),1.); return;
@@ -192,6 +199,9 @@ void main(){
 #ifdef LOOKING
   if(mon>.5&&metal>.5&&rough<.25&&g.y>.95){ vec4 s=mm*vec4(P,1.); col=textureLod(mt,s.xy/s.w*.5+.5,0.).rgb*.92; }
 #endif
+#ifdef SCREEN
+  { vec2 h=vec2(.0767,.1599)*.5-.0021, p=(T-.5)*vec2(.0767,.1599), q=abs(p)-h+.0105; float d=length(max(q,0.))+min(max(q.x,q.y),0.)-.0105, on=1.-smoothstep(-.0001,.0001+fwidth(d),d); vec3 c=texture(tc,p/h*.5+.5).rgb; col+=pow(c,vec3(2.2))*on*.24*(.55+.45*max(dot(g,V),0.)); }
+#endif
   frag=vec4(col+emi,1.);
 }`;
 const loc = { p: 'position', n: 'nrm', u: 'tuv', l: 'luv' };
@@ -212,6 +222,37 @@ function surface(c, R, geo, T) {
   if (mir) { U.mt = mir.t; U.mm = mir.m; U.mon = mir.on; }
   const mesh = new THREE.Mesh(g, new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, defines: D, uniforms: uni({ ...volU('room'), ...U }), vertexShader: VERT(), fragmentShader: FRAG, side: c.m === 'Window glass' ? THREE.FrontSide : THREE.DoubleSide, ...x }));
   mesh.name = c.m; mesh.matrixAutoUpdate = false; if (mir) mir.hide.push(mesh); to.add(mesh); return mesh;
+}
+
+// ---------- things added after the bake: lit from the room's light volume, with a soft contact shadow
+const picture = async name => { const t = new THREE.Texture(await createImageBitmap(await load(name), { imageOrientation: 'flipY', ...RAW })); t.flipY = false; t.colorSpace = THREE.NoColorSpace; t.minFilter = THREE.LinearMipmapLinearFilter; t.anisotropy = renderer.capabilities.getMaxAnisotropy(); t.needsUpdate = true; return t; };
+function prop(g, { tint = [1, 1, 1], rough = .5, metal = 0, c, r, n, defines = {} }) {
+  g.setAttribute('nrm', g.attributes.normal); if (g.attributes.uv) g.setAttribute('tuv', g.attributes.uv); g.computeBoundingSphere();
+  const D = { PROP: 1, ...defines }; if (c && !D.SCREEN) D.TEX = 1; if (r) D.RMT = 1; if (n) D.NRM = 1;
+  const m = new THREE.Mesh(g, new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, side: THREE.DoubleSide, defines: D, vertexShader: VERT(), fragmentShader: FRAG, uniforms: uni({ ...volU('room'), lo: { value: new THREE.Vector3() }, ex: { value: new THREE.Vector3(1, 1, 1) }, lr: { value: new THREE.Vector4() }, tint: { value: new THREE.Vector3(...tint) }, emi: { value: new THREE.Vector3() }, rm: { value: new THREE.Vector2(rough, metal) }, spec: { value: 1 }, tc: { value: c || black }, tr: { value: r || black }, tn: { value: n || grey } }) }));
+  scene.add(m); return m;
+}
+function shadow(w, h, corner, soft, dark, M) { // soft dark patch around a w by h object
+  const g = new THREE.PlaneGeometry(w + soft * 2, h + soft * 2).applyMatrix4(M), m = new THREE.Mesh(g, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { a: { value: new THREE.Vector4(w / 2, h / 2, corner, soft) }, k: { value: dark } }, vertexShader: 'uniform vec4 a; varying vec2 q; void main(){ q=(uv-.5)*2.*(a.xy+a.w); gl_Position=projectionMatrix*viewMatrix*vec4(position,1.); }', fragmentShader: 'precision highp float; uniform vec4 a; uniform float k; varying vec2 q; void main(){ vec2 e=abs(q)-a.xy+a.z; float d=length(max(e,0.))+min(max(e.x,e.y),0.)-a.z, s=clamp(1.-d/a.w,0.,1.); gl_FragColor=vec4(0.,0.,0.,k*s*s); }' }));
+  scene.add(m);
+}
+function guests(T) {
+  // phone lying on the coffee table
+  const W = .0767, H = .1599, Z = .00825, b = .0018, at = new THREE.Matrix4().makeRotationZ(.2).setPosition(-.272, -.142, .4826);
+  const outline = (w, h, r) => { const s = new THREE.Shape(), x = w / 2, y = h / 2; s.moveTo(-x + r, -y).lineTo(x - r, -y).absarc(x - r, -y + r, r, -Math.PI / 2, 0).lineTo(x, y - r).absarc(x - r, y - r, r, 0, Math.PI / 2).lineTo(-x + r, y).absarc(-x + r, y - r, r, Math.PI / 2, Math.PI).lineTo(-x, -y + r).absarc(-x + r, -y + r, r, Math.PI, Math.PI * 1.5); return s; };
+  const metal = { tint: [.36, .34, .32], rough: .3, metal: 1 };
+  prop(new THREE.ExtrudeGeometry(outline(W - 2 * b, H - 2 * b, .0125 - b), { depth: Z - 2 * b, bevelThickness: b, bevelSize: b, bevelSegments: 5, curveSegments: 14 }).translate(0, 0, b).applyMatrix4(at), metal);
+  for (const [x, y, l] of [[1, .022, .0105], [-1, .047, .0045], [-1, .03, .0085], [-1, .0125, .0085]]) prop(new THREE.BoxGeometry(.0009, l, .0028).translate(x * (W / 2 + .0002), y, Z / 2).applyMatrix4(at), metal);
+  const face = new THREE.ShapeGeometry(outline(W - .0016, H - .0016, .0118), 14), p = face.attributes.position, uv = face.attributes.uv; for (let i = 0; i < p.count; i++) uv.setXY(i, p.getX(i) / W + .5, p.getY(i) / H + .5);
+  prop(face.translate(0, 0, Z + .0002).applyMatrix4(at), { tint: [.004, .004, .005], rough: .05, c: T.phone, defines: { SCREEN: 1 } });
+  shadow(W, H, .0125, .016, .8, at.clone().multiply(new THREE.Matrix4().makeTranslation(0, 0, .0004)));
+  // framed print beside the tree, in the same frame as the painting over the sofa
+  const old = scene.getObjectByName('fancy_picture_frame_01'), U = old.material.uniforms, a = old.geometry.attributes, n = a.position.count, P = new Float32Array(n * 3), N = new Float32Array(n * 3), X = 3.597, Y = 1.17, ZC = 1.9, sy = .66 / 1.02, sz = .66 / .78, v = new THREE.Vector3();
+  for (let i = 0; i < n; i++) { v.fromBufferAttribute(a.position, i).multiply(U.ex.value).add(U.lo.value); P.set([X - (v.x + 3.57) * 1.25, Y - (v.y - .05) * sy, ZC + (v.z - 1.92) * sz], i * 3); v.fromBufferAttribute(a.nrm, i); v.set(-v.x / 1.25, -v.y / sy, v.z / sz).normalize(); N.set([v.x, v.y, v.z], i * 3); }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.BufferAttribute(N, 3)); g.setAttribute('uv', a.tuv); g.setIndex(old.geometry.index);
+  const D = old.material.defines; prop(g, { tint: U.tint.value.toArray(), rough: U.rm.value.x, metal: U.rm.value.y, c: D.TEX && U.tc.value, r: D.RMT && U.tr.value, n: D.NRM && U.tn.value });
+  const wall = new THREE.Matrix4().makeBasis(new THREE.Vector3(0, -1, 0), new THREE.Vector3(0, 0, 1), new THREE.Vector3(-1, 0, 0)), put = (x, z) => wall.clone().setPosition(x, Y, z);
+  prop(new THREE.PlaneGeometry(.61, .59).applyMatrix4(put(X - .003, ZC)), { tint: [1.75, 2.1, 2.7], rough: .75, c: T.im2be }); shadow(.66, .66, .01, .07, .6, put(3.5985, ZC - .025));
 }
 
 // ---------- fir, garland, ornaments: instanced, lit from baked light volumes
@@ -422,13 +463,13 @@ try {
   for (const m of Object.values(R.mats)) if (m.tex) { names.add(`t_${m.tex}_c`); if (m.mR || m.mM || m.mA) names.add(`t_${m.tex}_r`); if (m.nor) names.add(`t_${m.tex}_n`); }
   const maps = ['shell', 'trim', 'furn', 'rug'].flatMap(k => GROUPS.map(g => `lm_${k}_${g}`));
   for (const k of names) want.push(tex(k + '.webp').then(t => { T[k] = t; })); for (const k of maps) want.push(tex(k + '.webp', { repeat: false }).then(t => { T[k] = t; }));
-  for (const k of GROUPS) want.push(tex(`env_${k}.webp`, { mip: false, shrink: false }).then(t => { T['env_' + k] = t; })); want.push(tex('rug.webp', { repeat: false }).then(t => { T.rug = t; }), tex('sky.webp', { mip: false }).then(t => { T.sky = t; }), tex('skymask.webp', { mip: false }).then(t => { T.skymask = t; }));
+  for (const k of GROUPS) want.push(tex(`env_${k}.webp`, { mip: false, shrink: false }).then(t => { T['env_' + k] = t; })); want.push(tex('rug.webp', { repeat: false }).then(t => { T.rug = t; }), tex('sky.webp', { mip: false }).then(t => { T.sky = t; }), tex('skymask.webp', { mip: false }).then(t => { T.skymask = t; }), ...['phone', 'im2be'].map(k => picture(k + '.webp').then(t => { T[k] = t; })));
   const [geo, inst, vol, fl] = await Promise.all([bytes('geo.bin'), bytes('inst.bin'), bytes('vol.bin'), bytes('fire.bin'), ...want]);
   for (const s of Object.values(sheets)) (await s).close();
   GROUPS.forEach((k, i) => { envMix.uniforms['e' + i].value = T['env_' + k]; });
   for (const [k, v] of Object.entries(R.vols)) { const [x, y, z] = v.n, t = new THREE.Data3DTexture(new Uint8Array(vol, v.o, x * y * z * 16), x, y, z * 4); t.minFilter = t.magFilter = THREE.LinearFilter; t.needsUpdate = true; VOLS[k] = { t, lo: new THREE.Vector3(...v.lo), hi: new THREE.Vector3(...v.hi), n: new THREE.Vector3(...v.n) }; }
   nav = R.nav; nav.d = Uint8Array.from(atob(nav.d), c => c.charCodeAt(0));
-  for (const c of R.chunks) surface(c, R, geo, T); greenery(R, inst); ornaments(R); rug(T, R); outside(T); weather(T); hearth(R, fl);
+  for (const c of R.chunks) surface(c, R, geo, T); greenery(R, inst); ornaments(R); rug(T, R); outside(T); weather(T); hearth(R, fl); guests(T);
   requestAnimationFrame(n => { last = n; loop(n); $('load').classList.add('done'); el.focus({ preventScroll: true }); });
   window.salon = { me, lit, fire, keys, room, route, scene, renderer, film, Mirror, set: (x, y, yaw, pitch, h, f) => { Object.assign(me, { x, y, yaw, pitch, vx: 0, vy: 0, path: null }); if (h) me.h = h; if (f) fov = cam.fov = f; spinY = spinP = 0; }, step: (s, n = 1) => { for (let i = 0; i < n; i++) frame(last + s * 1000, true); }, info: () => ({ dpr, mirrors, ms: +avg.toFixed(1), tris: renderer.info.render.triangles, calls: renderer.info.render.calls, small }) };
 } catch (e) { console.error(e); $('msg').textContent = location.protocol === 'file:' ? 'This page cannot load the room when opened as a file. Open it from its web address instead.' : 'The room did not load. Reload the page to try again.'; }

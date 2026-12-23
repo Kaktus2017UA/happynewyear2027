@@ -36,13 +36,16 @@ header p{margin:6px 0 0;text-shadow:0 1px 8px #000;max-width:44ch}
 #stick{position:fixed;left:22px;bottom:150px;width:120px;height:120px;border-radius:50%;background:#14100c80;box-shadow:0 0 0 1.5px #fbf1df44;touch-action:none;display:none}
 #stick b{position:absolute;left:36px;top:36px;width:48px;height:48px;border-radius:50%;background:#fbf1dfcc}
 @media(pointer:coarse){#stick{display:block}#lock{display:none}}
+#credits{position:fixed;right:max(12px,2vw);bottom:max(14px,1.8vw);margin:0;font-size:12px;line-height:1.5;text-align:right;color:#fbf1dfd0;text-shadow:0 0 3px #000,0 0 8px #000,0 1px 14px #000}
+#credits a{color:inherit;text-decoration:none;display:block}#credits a:hover,#credits a:focus-visible{color:var(--ink);text-decoration:underline}
 #say{position:fixed;inset:0;display:grid;place-items:center;pointer-events:none;text-align:center;font:700 clamp(90px,24vmin,240px)/1 "Playfair Display",Georgia,serif;text-shadow:0 4px 60px #000c;opacity:0;transition:opacity .35s}
 #say.on{opacity:1}#say.msg{font-size:clamp(38px,9vmin,96px);align-items:start;padding-top:17vh}
 #load{position:fixed;inset:0;background:#0d0b09 url(poster.jpg) center/cover;display:grid;place-content:end start;padding:max(24px,4vw);transition:opacity .9s}
 #load.done{opacity:0;pointer-events:none}
 #load p{margin:0 0 10px;text-shadow:0 1px 8px #000}#bar{width:min(320px,70vw);height:4px;background:#fbf1df44;border-radius:2px;overflow:hidden}#bar b{display:block;height:100%;width:0;background:var(--gold)}
-body.clean header,body.clean #dock,body.clean #stick,body.clean #top button:not(#hide){display:none}
+body.clean header,body.clean #dock,body.clean #stick,body.clean #credits,body.clean #top button:not(#hide){display:none}
 @media(max-width:760px){header{top:66px}header p{max-width:34ch;font-size:14px}#dock{width:calc(100% - 20px);flex-wrap:wrap}#lights{flex:1 1 100%;justify-content:space-between}#dock button{padding:0 9px;font-size:14px}#midnight{flex:1;margin:0}#top button{padding:0 10px}h1{font-size:23px}}
+@media(max-width:1040px){#credits{left:0;right:0;bottom:5px;text-align:center}#credits a{display:inline;margin-left:8px}#dock{bottom:32px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 </head>
@@ -52,8 +55,10 @@ body.clean header,body.clean #dock,body.clean #stick,body.clean #top button:not(
 <div id="top"><button id="lock">Steer with mouse</button><button id="sound" aria-pressed="false">Sound off</button><button id="hide" aria-pressed="false">Hide controls</button></div>
 <div id="stick" aria-hidden="true"><b></b></div>
 <div id="dock"><div id="lights"></div><button id="midnight">Count down to midnight</button></div>
+<p id="credits">Created by <span lang="uk">Ярослав Клочник</span> <a data-m="klochnyk2017" data-d="gmail.com" href="#"></a></p>
 <div id="say" aria-live="polite"></div>
 <div id="load"><p id="msg">Lighting the candles</p><div id="bar"><b></b></div></div>
-<script type="module" src="salon.js"></script>
+<script>{const a=document.querySelector('#credits a'),m=a.dataset.m+'@'+a.dataset.d;a.textContent=m;a.href='mailto:'+m}</script>
+<script type="module" src="salon.js?v=4"></script>
 </body>
 </html>
